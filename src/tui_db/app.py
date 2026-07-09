@@ -1,36 +1,66 @@
 from textual.app import App, ComposeResult
 from textual.containers import Container, Horizontal, Vertical, Grid
-from textual.widgets import Header, Footer, ListView, ListItem, Label, DataTable, RichLog, Input, Button, OptionList
+from textual.widgets import Header, Footer, ListView, ListItem, Label, DataTable, RichLog, Input, Button, OptionList, DirectoryTree
 from textual.widgets.option_list import Option
 from textual.screen import Screen, ModalScreen
 from textual.binding import Binding
 import os
 import datetime
+from pathlib import Path
+from typing import Iterable
 
 from tui_db.db_client import DBClient
 
 class ConnectionScreen(Screen):
     CSS = """
     ConnectionScreen { align: center middle; }
-    #dialog {
-        grid-size: 2; grid-gutter: 1 2; grid-rows: 1fr 3;
-        padding: 0 1; width: 60; height: 11;
-        border: thick $background 80%; background: $surface;
-    }
-    #question { column-span: 2; height: 1fr; width: 1fr; content-align: center middle; }
-    Input { column-span: 2; }
-    Button { width: 100%; column-span: 2; }
+    #dialog { width: 60; height: auto; padding: 1; border: thick $primary 80%; background: $surface; }
+    #question { width: 100%; content-align: center middle; text-style: bold; margin-bottom: 1; }
+    #buttons { width: 100%; height: auto; align: center middle; margin-top: 1; }
+    Button { margin: 0 1; }
     """
     def compose(self) -> ComposeResult:
-        yield Grid(
-            Label("Enter Database Connection String", id="question"),
-            Input(value=f"sqlite:///{os.path.abspath(os.path.join(os.getcwd(), 'sample.db'))}", id="conn-input"),
-            Button("Connect", variant="primary", id="connect-btn"),
-            id="dialog"
-        )
+        with Vertical(id="dialog"):
+            yield Label("Enter Database Connection String", id="question")
+            yield Input(value=f"sqlite:///{os.path.abspath(os.path.join(os.getcwd(), 'sample.db'))}", id="conn-input")
+            with Horizontal(id="buttons"):
+                yield Button("📂 Browse", variant="default", id="browse-btn")
+                yield Button("Connect", variant="primary", id="connect-btn")
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "connect-btn":
             self.dismiss(self.query_one("#conn-input", Input).value)
+        elif event.button.id == "browse-btn":
+            self.app.push_screen(FileBrowserModal(), self.handle_file_selected)
+            
+    def handle_file_selected(self, file_path: str):
+        if file_path:
+            self.query_one("#conn-input", Input).value = f"sqlite:///{file_path}"
+            
+class FilteredDirectoryTree(DirectoryTree):
+    def filter_paths(self, paths: Iterable[Path]) -> Iterable[Path]:
+        return [path for path in paths if path.is_dir() or path.suffix in [".db", ".sqlite", ".sqlite3"]]
+
+class FileBrowserModal(ModalScreen[str]):
+    CSS = """
+    FileBrowserModal { align: center middle; }
+    #browser-dialog { width: 80%; height: 80%; padding: 1; border: thick $primary 80%; background: $surface; }
+    FilteredDirectoryTree { height: 1fr; margin-bottom: 1; }
+    """
+    def compose(self) -> ComposeResult:
+        with Vertical(id="browser-dialog"):
+            yield Label("Select a database file (.db, .sqlite)", id="question")
+            yield FilteredDirectoryTree(os.getcwd(), id="tree")
+            with Horizontal():
+                yield Button("Cancel", variant="error", id="cancel-btn")
+                
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "cancel-btn":
+            self.dismiss("")
+            
+    def on_directory_tree_file_selected(self, event: DirectoryTree.FileSelected) -> None:
+        if event.path.suffix in [".db", ".sqlite", ".sqlite3"]:
+            self.dismiss(str(event.path))
 
 class ErrorModal(ModalScreen[None]):
     CSS = """
